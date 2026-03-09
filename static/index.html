@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Research Agent</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --border: #2a2d3a;
+      --accent: #6c8ef5;
+      --accent-dim: #3d4f99;
+      --text: #e2e4ed;
+      --text-muted: #7c8099;
+      --green: #4caf82;
+      --orange: #e89c4a;
+      --radius: 10px;
+      --font: 'Inter', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    .container { width: 100%; max-width: 780px; }
+
+    header { text-align: center; margin-bottom: 2rem; }
+    header h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; }
+    header p { color: var(--text-muted); margin-top: 0.4rem; font-size: 0.95rem; }
+
+    .search-box {
+      display: flex;
+      gap: 0.6rem;
+      margin-bottom: 1.5rem;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 1rem;
+      font-family: var(--font);
+      padding: 0.75rem 1rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    input[type="text"]::placeholder { color: var(--text-muted); }
+
+    button {
+      background: var(--accent);
+      border: none;
+      border-radius: var(--radius);
+      color: #fff;
+      cursor: pointer;
+      font-family: var(--font);
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.75rem 1.4rem;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled) { background: #7d9cf7; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    #output {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      min-height: 200px;
+      padding: 1.25rem;
+      display: none;
+    }
+
+    /* Tool call pill */
+    .tool-call {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #1e2133;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--orange);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      margin-bottom: 0.6rem;
+      padding: 0.45rem 0.75rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-call .icon { flex-shrink: 0; }
+    .tool-label { color: var(--text-muted); margin-right: 0.25rem; }
+
+    /* Narrative text blocks */
+    .text-block {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin-bottom: 0.75rem;
+      white-space: pre-wrap;
+    }
+
+    /* Report saved banner */
+    .report-saved {
+      align-items: center;
+      background: #162a1e;
+      border: 1px solid var(--green);
+      border-radius: var(--radius);
+      color: var(--green);
+      display: flex;
+      font-weight: 600;
+      gap: 0.6rem;
+      margin-top: 1rem;
+      padding: 0.85rem 1rem;
+    }
+    .report-saved a {
+      color: var(--green);
+      margin-left: auto;
+      font-size: 0.85rem;
+      text-decoration: underline;
+    }
+
+    /* Spinner */
+    .spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--accent-dim);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .status-row {
+      align-items: center;
+      color: var(--text-muted);
+      display: flex;
+      font-size: 0.85rem;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Research Agent</h1>
+      <p>Enter a topic — the agent searches the web, reads sources, and writes a report.</p>
+    </header>
+
+    <div class="search-box">
+      <input id="topic" type="text" placeholder="e.g. The current state of fusion energy" />
+      <button id="btn" onclick="startResearch()">Research</button>
+    </div>
+
+    <div id="output"></div>
+  </div>
+
+  <script>
+    const TOOL_ICONS = {
+      web_search: '🔍',
+      web_fetch:  '📄',
+      save_report:'💾',
+    };
+
+    function formatToolCall(event) {
+      const icon = TOOL_ICONS[event.name] || '🔧';
+      let detail = '';
+      if (event.name === 'web_search' && event.input?.query) {
+        detail = event.input.query;
+      } else if (event.name === 'web_fetch' && event.input?.url) {
+        detail = event.input.url;
+      } else if (event.name === 'save_report' && event.input?.title) {
+        detail = event.input.title;
+      }
+      return `<div class="tool-call">
+        <span class="icon">${icon}</span>
+        <span class="tool-label">${event.name}</span>
+        <span>${detail}</span>
+      </div>`;
+    }
+
+    async function startResearch() {
+      const topic = document.getElementById('topic').value.trim();
+      if (!topic) return;
+
+      const btn = document.getElementById('btn');
+      const output = document.getElementById('output');
+
+      btn.disabled = true;
+      output.style.display = 'block';
+      output.innerHTML = `
+        <div class="status-row">
+          <span class="spinner"></span>
+          Researching <strong style="color:var(--text)">${escapeHtml(topic)}</strong>…
+        </div>`;
+
+      try {
+        const res = await fetch('/research', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // keep incomplete last line
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const event = JSON.parse(line.slice(6));
+            handleEvent(event, output);
+          }
+        }
+      } catch (err) {
+        output.innerHTML += `<div style="color:#e05c5c;margin-top:1rem">Error: ${escapeHtml(String(err))}</div>`;
+      } finally {
+        btn.disabled = false;
+        // Remove spinner row
+        const spinner = output.querySelector('.status-row');
+        if (spinner) spinner.remove();
+      }
+    }
+
+    function handleEvent(event, output) {
+      if (event.type === 'tool_call') {
+        output.insertAdjacentHTML('beforeend', formatToolCall(event));
+      } else if (event.type === 'text') {
+        output.insertAdjacentHTML('beforeend',
+          `<div class="text-block">${escapeHtml(event.content)}</div>`);
+      } else if (event.type === 'report_saved') {
+        output.insertAdjacentHTML('beforeend', `
+          <div class="report-saved">
+            ✅ Report ready: <em>${escapeHtml(event.title)}</em>
+            <a href="/reports/${encodeURIComponent(event.filename)}" download>Download .md</a>
+          </div>`);
+      }
+      // 'done' — nothing extra to render
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    // Submit on Enter
+    document.getElementById('topic').addEventListener('keydown', e => {
+      if (e.key === 'Enter') startResearch();
+    });
+  </script>
+</body>
+</html>
